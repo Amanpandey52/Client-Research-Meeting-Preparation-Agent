@@ -11,6 +11,7 @@ from html import escape
 from src.workflow import run_research
 from src.storage import ReportStore
 from src.pdf import build_pdf
+from src.emailer import EmailError, email_enabled, meeting_today, send_brief, validate_recipient
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,8 @@ def secret(name, default=""):
 
 def configure_environment():
     # Libraries outside Streamlit (Groq, Supabase, search) read env vars.
-    for key in ("GROQ_API_KEY", "GROQ_MODEL", "GROQ_TPM_LIMIT", "SEARXNG_BASE_URL", "TAVILY_API_KEY", "SUPABASE_URL", "SUPABASE_SECRET_KEY"):
+    for key in ("GROQ_API_KEY", "GROQ_MODEL", "GROQ_TPM_LIMIT", "SEARXNG_BASE_URL", "TAVILY_API_KEY", "SUPABASE_URL", "SUPABASE_SECRET_KEY",
+                "BREVO_API_KEY", "EMAIL_SENDER", "EMAIL_SENDER_NAME", "EMAIL_ALLOWED_DOMAINS", "EMAIL_TIMEZONE"):
         value = secret(key)
         if value:
             os.environ[key] = str(value)
@@ -148,6 +150,33 @@ def render_header(report, shared=False):
     )
 
 
+def share_url(report_id):
+    return f"{secret('APP_BASE_URL', 'http://localhost:8501').rstrip('/')}?report={report_id}"
+
+
+def deliver_email(report, report_id, store, recipient, morning, meeting_date):
+    """Send now, or schedule for the meeting morning. Returns a (kind, message) notice."""
+    if report.get("status") == "incomplete":
+        return ("warn", "The brief is incomplete, so it was not emailed. Retry the AI analysis, then use the Email button.")
+    today = meeting_today()
+    if morning and meeting_date and meeting_date > today:
+        if not (store.enabled and report_id):
+            return ("warn", "Scheduling needs Supabase sharing to be configured; the brief was not scheduled.")
+        try:
+            store.schedule_email(report_id, recipient, meeting_date.isoformat())
+            return ("ok", f"Scheduled: the brief will be emailed to {recipient} on {meeting_date:%d %b %Y} at about 7:00 AM.")
+        except Exception as exc:
+            logger.warning("Scheduling email failed: %s", type(exc).__name__)
+            return ("warn", "The email could not be scheduled. Make sure the scheduled_emails table exists (schema.sql).")
+    try:
+        send_brief(report, recipient, pdf_bytes=build_pdf(report), share_url=share_url(report_id) if report_id else None,
+                   morning=bool(morning and meeting_date == today))
+        when = " (the meeting is today, so it was sent now)" if morning else ""
+        return ("ok", f"Emailed the brief to {recipient}{when}.")
+    except EmailError as exc:
+        return ("warn", f"The brief is ready, but the email failed: {exc}")
+
+
 def pdf_button(report):
     st.download_button("⬇  Download PDF", build_pdf(report), file_name=f"{report['company_name'].replace(' ', '_')}_brief.pdf",
                        mime="application/pdf", type="primary", use_container_width=True)
@@ -161,15 +190,28 @@ def render_report(report, report_id=None, store_enabled=False):
         render_incomplete(report)
         return
 
-    a1, a2, _ = st.columns([1, 1, 3])
+    notice = st.session_state.pop("notice", None)
+    if notice:
+        (st.success if notice[0] == "ok" else st.warning)(notice[1], icon="📧")
+
+    a1, a2, a3, _ = st.columns([1, 1, 1, 2])
     with a1:
         pdf_button(report)
     with a2:
         if store_enabled and report_id:
             with st.popover("🔗  Share link", use_container_width=True):
-                url = f"{secret('APP_BASE_URL', 'http://localhost:8501').rstrip('/')}?report={report_id}"
                 st.caption("Read-only link to this brief. Copy it with the icon on the right.")
-                st.code(url, language=None)
+                st.code(share_url(report_id), language=None)
+    with a3:
+        if email_enabled():
+            with st.popover("📧  Email", use_container_width=True):
+                to = st.text_input("Send this brief to", placeholder="you@nagarro.com", key="email_now_to")
+                if st.button("Send now", type="primary", key="email_now", use_container_width=True):
+                    try:
+                        send_brief(report, to, pdf_bytes=build_pdf(report), share_url=share_url(report_id) if report_id else None)
+                        st.success(f"Sent to {to.strip()}.")
+                    except EmailError as exc:
+                        st.error(str(exc))
 
     sources = report.get("sources", [])
     overview, use_cases, market, sources_tab = st.tabs(["Overview", "Use cases", "Competitors & news", f"Sources ({len(sources)})"])
@@ -339,7 +381,7 @@ def progress_writer(status):
     return write
 
 
-def render_form():
+def render_form(store):
     st.markdown(
         '<div class="hero"><span class="tag">AI meeting prep</span><h1>Client Research &amp; Meeting Preparation</h1>'
         '<p>Enter a company and its website. The agent researches the business, competitors and recent news, '
@@ -354,8 +396,14 @@ def render_form():
         industry = c3.text_input("Industry", placeholder="Optional, e.g. AI research")
         meeting_date = c4.date_input("Meeting date", value=None, format="YYYY-MM-DD", help="Optional")
         notes = st.text_area("Notes", placeholder="Optional: meeting goals, attendees, topics to focus on…", height=90)
+        email_to, morning = "", False
+        if email_enabled():
+            e1, e2 = st.columns(2, vertical_alignment="bottom")
+            email_to = e1.text_input("Email the brief to", placeholder="Optional: you@nagarro.com")
+            morning = e2.checkbox("Send it on the meeting morning (7:00 AM)", disabled=not store.enabled,
+                                  help="Needs a meeting date. Unticked, the brief is emailed as soon as it is ready.")
         submitted = st.form_submit_button("Research company  →", type="primary", use_container_width=True)
-    return submitted, company, website, industry, meeting_date, notes
+    return submitted, company, website, industry, meeting_date, notes, email_to.strip(), morning
 
 
 def main():
@@ -372,11 +420,23 @@ def main():
         return
 
     if "report" not in st.session_state:
-        submitted, company, website, industry, meeting_date, notes = render_form()
+        submitted, company, website, industry, meeting_date, notes, email_to, morning = render_form(store)
         if submitted:
             if not company.strip() or not website.strip():
                 st.warning("Please enter both a company name and a website.")
                 return
+            if morning and not email_to:
+                st.warning("Enter an email address to send the brief on the meeting morning.")
+                return
+            if morning and not meeting_date:
+                st.warning("Pick a meeting date to send the brief on the meeting morning.")
+                return
+            if email_to:
+                try:
+                    email_to = validate_recipient(email_to)
+                except EmailError as exc:
+                    st.warning(str(exc))
+                    return
             if not secret("GROQ_API_KEY"):
                 st.error("GROQ_API_KEY is not configured. Add it to .env or Streamlit secrets.")
                 return
@@ -391,6 +451,8 @@ def main():
                 saved_id = store.save(report) if store.enabled and report.get("status") != "incomplete" else None
                 st.session_state["report"] = report
                 st.session_state["report_id"] = saved_id
+                if email_to:
+                    st.session_state["notice"] = deliver_email(report, saved_id, store, email_to, morning, meeting_date)
                 st.rerun()
             except Exception as exc:
                 logger.warning("Research workflow failed: %s", type(exc).__name__)

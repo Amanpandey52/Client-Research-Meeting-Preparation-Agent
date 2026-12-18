@@ -51,3 +51,14 @@ Edit `offerings.yaml` with confirmed offerings before using this in sales. Place
 ## Tests
 
 `pytest` runs tests with mocked search, Groq, and Supabase. The app also performs URL validation, blocks private/local host addresses, rechecks redirect targets, and treats page content as untrusted text. Web content is never supplied as instructions to the model.
+
+## Email briefs (Brevo)
+
+Optional. When `BREVO_API_KEY` and `EMAIL_SENDER` are set, the form shows **Email the brief to** and **Send it on the meeting morning**, and each brief has an **Email** button that sends it immediately. Emails include the summary, use cases with the matched Nagarro offering, a link to the shared brief, and the PDF attached.
+
+1. Create a free Brevo account, verify a sender address (Senders, Domains & Dedicated IPs → Senders), and create an API key (SMTP & API → API keys).
+2. Run the updated `schema.sql` in Supabase to create the `scheduled_emails` table.
+3. Add `BREVO_API_KEY`, `EMAIL_SENDER` (the verified address) and optionally `EMAIL_SENDER_NAME`, `EMAIL_ALLOWED_DOMAINS` (e.g. `nagarro.com`, recommended for a public app) to `.env` / Streamlit secrets.
+4. Meeting-morning emails are sent by `.github/workflows/morning-brief-emails.yml` at 07:00 IST. In GitHub → Settings → Secrets and variables → Actions, add secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `BREVO_API_KEY`, `EMAIL_SENDER`, and variables `APP_BASE_URL` and `EMAIL_SENDER_NAME`. Use **Actions → Morning brief emails → Run workflow** to test it.
+
+If the meeting date is today when the brief is created, the email is sent immediately instead of being scheduled. Failed sends are recorded in `scheduled_emails.last_error` and retried the next morning once.

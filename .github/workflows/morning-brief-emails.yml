@@ -1,0 +1,31 @@
+name: Morning brief emails
+
+on:
+  schedule:
+    # 01:30 UTC = 07:00 IST. GitHub may start scheduled runs a few minutes late.
+    - cron: "30 1 * * *"
+  workflow_dispatch: {}   # "Run workflow" button for a manual test
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Send today's briefs
+        run: python scripts/send_scheduled_emails.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_SENDER_NAME: ${{ vars.EMAIL_SENDER_NAME }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
