@@ -30,9 +30,15 @@ def validate_recipient(address: str) -> str:
     if not EMAIL_RE.match(address):
         raise EmailError("Please enter a valid email address.")
     # Optional allow-list so a public app cannot be used to email arbitrary people.
-    allowed = [d.strip().lower().lstrip("@") for d in os.getenv("EMAIL_ALLOWED_DOMAINS", "").split(",") if d.strip()]
-    if allowed and address.rsplit("@", 1)[1].lower() not in allowed:
-        raise EmailError("Briefs can only be emailed to: " + ", ".join(allowed))
+    # Entries may be domains ("nagarro.com", "@nagarro.com") or full addresses ("me@hotmail.com").
+    allowed = [d.strip().lower() for d in re.split(r"[,;\s]+", os.getenv("EMAIL_ALLOWED_DOMAINS", "")) if d.strip()]
+    if allowed:
+        lowered = address.lower()
+        domain = lowered.rsplit("@", 1)[1]
+        ok = any(lowered == entry if not entry.startswith("@") and "@" in entry else domain == entry.lstrip("@")
+                 for entry in allowed)
+        if not ok:
+            raise EmailError("Briefs can only be emailed to: " + ", ".join(allowed))
     return address
 
 

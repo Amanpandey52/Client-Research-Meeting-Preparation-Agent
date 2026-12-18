@@ -72,6 +72,12 @@ def test_recipient_validation_and_domain_allow_list(monkeypatch):
     assert validate_recipient(" me@nagarro.com ") == "me@nagarro.com"
     with pytest.raises(EmailError, match="nagarro.com"):
         validate_recipient("someone@gmail.com")
+    # Full addresses and mixed lists are accepted too.
+    monkeypatch.setenv("EMAIL_ALLOWED_DOMAINS", "191200116025@asoit.edu.in, hotmail.com")
+    assert validate_recipient("191200116025@asoit.edu.in")
+    assert validate_recipient("pandeyaman04@hotmail.com")
+    with pytest.raises(EmailError):
+        validate_recipient("other@asoit.edu.in")
 
 
 def test_missing_configuration_is_reported(monkeypatch):
