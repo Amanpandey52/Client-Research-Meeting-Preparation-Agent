@@ -114,6 +114,8 @@ def validate_brief(data: dict) -> Brief:
         nonlocal citation_issue
         if not isinstance(value, str):
             return ""
+        # Normalise "[ S5 ]" / "[s5]" to "[S5]" so citations are recognised everywhere.
+        value = re.sub(r"\[\s*[sS](\d+)\s*\]", r"[S\1]", value)
         found = source_ids(value)
         valid = keep_valid_ids(found)
         if found and not valid:

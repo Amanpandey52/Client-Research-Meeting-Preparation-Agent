@@ -1,4 +1,5 @@
 import os
+import threading
 from functools import lru_cache
 import requests
 import re
@@ -46,8 +47,14 @@ def deduplicate_sources(items, client_url):
     return unique
 
 
+# Set inside the cached functions so each thread knows whether its own call hit
+# the network (cache_info() counters are shared between parallel threads).
+_network_call = threading.local()
+
+
 @lru_cache(maxsize=256)
 def _cached_tavily_search(api_key, query, topic, max_results):
+    _network_call.made = True
     response = requests.post(
         "https://api.tavily.com/search",
         headers={"Authorization": f"Bearer {api_key}"},
@@ -60,6 +67,7 @@ def _cached_tavily_search(api_key, query, topic, max_results):
 
 @lru_cache(maxsize=128)
 def _cached_tavily_extract(api_key, url):
+    _network_call.made = True
     response = requests.post(
         "https://api.tavily.com/extract",
         headers={"Authorization": f"Bearer {api_key}"},
@@ -131,24 +139,29 @@ class SearchProvider:
         self.tavily_credits_used = 0
         self.tavily_calls = 0
         self._cache = {}
+        # Searches and page extracts run in parallel threads; guard counters and limits.
+        self._lock = threading.Lock()
 
     def extract(self, url: str, limit: int = 5000):
-        if self.pages_attempted >= self.max_pages:
-            raise RuntimeError(f"Report limit reached ({self.max_pages} extracted pages)")
-        self.pages_attempted += 1
+        with self._lock:
+            if self.pages_attempted >= self.max_pages:
+                raise RuntimeError(f"Report limit reached ({self.max_pages} extracted pages)")
+            self.pages_attempted += 1
         result = None
         if self.tavily_api_key:
             try:
-                before = _cached_tavily_extract.cache_info().hits
+                _network_call.made = False
                 result, credits = _cached_tavily_extract(self.tavily_api_key, url)
-                if _cached_tavily_extract.cache_info().hits == before:
-                    self.tavily_credits_used += credits
+                if _network_call.made:
+                    with self._lock:
+                        self.tavily_credits_used += credits
             except requests.RequestException:
                 result = None
         if not result:
             result = extract_page(url, limit)
         if result:
-            self.pages_extracted += 1
+            with self._lock:
+                self.pages_extracted += 1
         return " ".join(str(result).split())[:limit]
 
     def _ddgs_search(self, query, max_results):
@@ -156,29 +169,32 @@ class SearchProvider:
 
     def search(self, query: str, max_results: int = 5, topic="general"):
         cache_key = (query, topic)
-        if cache_key in self._cache:
-            return self._cache[cache_key][:max_results]
-        if self.search_count >= self.max_searches:
-            raise RuntimeError(f"Report limit reached ({self.max_searches} searches)")
-        self.search_count += 1
+        with self._lock:
+            if cache_key in self._cache:
+                return self._cache[cache_key][:max_results]
+            if self.search_count >= self.max_searches:
+                raise RuntimeError(f"Report limit reached ({self.max_searches} searches)")
+            self.search_count += 1
         rows = None
         if self.tavily_api_key:
-            misses_before = _cached_tavily_search.cache_info().misses
+            _network_call.made = False
             try:
                 payload = _cached_tavily_search(self.tavily_api_key, query, topic, max_results)
-                actual_call = _cached_tavily_search.cache_info().misses > misses_before
-                if actual_call:
-                    self.tavily_calls += 1
-                    self.tavily_credits_used += int((payload.get("usage") or {}).get("credits", 1))
+                if _network_call.made:
+                    with self._lock:
+                        self.tavily_calls += 1
+                        self.tavily_credits_used += int((payload.get("usage") or {}).get("credits", 1))
                 rows = [{"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("content", ""), "date": r.get("published_date")} for r in payload.get("results", [])]
             except requests.RequestException:
                 # Includes Tavily 402/429/432 credit or quota refusals; switch providers.
-                if _cached_tavily_search.cache_info().misses > misses_before:
-                    self.tavily_calls += 1
+                if getattr(_network_call, "made", False):
+                    with self._lock:
+                        self.tavily_calls += 1
                 rows = self._ddgs_search(query, max_results)
         else:
             rows = self._ddgs_search(query, max_results)
-        self._cache[cache_key] = rows
+        with self._lock:
+            self._cache[cache_key] = rows
         return rows[:max_results]
 
     def search_metrics(self):

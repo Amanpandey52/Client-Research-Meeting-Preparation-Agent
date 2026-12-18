@@ -40,6 +40,18 @@ class GroqCapacityLimiter:
                 self.wait_callback()
             time.sleep(min(delay, 10))
 
+    def settle(self, reservation, actual):
+        """Replace a reservation's worst-case estimate with the tokens the call really used."""
+        if actual is None:
+            return reservation
+        with self._lock:
+            for index, event in enumerate(self._events):
+                if event is reservation:
+                    settled = (event[0], min(event[1], int(actual)))
+                    self._events[index] = settled
+                    return settled
+        return reservation
+
     def release(self, reservation):
         with self._lock:
             try:
@@ -118,6 +130,9 @@ class GroqClient:
                 message = choice.message
                 finish_reason = getattr(choice, "finish_reason", None)
                 content = getattr(message, "content", None)
+                if prompt_tokens is not None and completion_tokens is not None:
+                    # Free the unused part of the reservation for the next call.
+                    reservation = self.limiter.settle(reservation, prompt_tokens + completion_tokens)
                 self.call_history.append({"call": call_name, "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
                                           "total_tokens": (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else estimate,
                                           "finish_reason": finish_reason})

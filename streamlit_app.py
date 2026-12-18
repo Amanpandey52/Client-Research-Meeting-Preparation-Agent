@@ -162,78 +162,114 @@ def render_report(report, report_id=None, store_enabled=False, shared=False):
         ["📋 Overview", "💡 Use cases", "🏁 Competitors & news", f"🔗 Sources ({len(sources)})", "⚙️ Details"])
 
     with overview:
-        with st.container(border=True):
-            label("Executive summary")
-            st.markdown(with_chips(report.get("executive_summary", "")))
-        left, right = st.columns(2)
-        with left:
-            with st.container(border=True):
-                label("Key insights")
-                render_bullets(report.get("key_insights", []), "No key insights were supported by sources.")
-            with st.container(border=True):
-                label("Current AI work")
-                render_bullets(report.get("current_ai_work", []), "No public AI work was found in the sources.")
-        with right:
-            with st.container(border=True):
-                label("Discovery questions")
-                questions = report.get("discovery_questions", [])
-                if questions:
-                    st.markdown("\n".join(f"{n}. {with_chips(q)}" for n, q in enumerate(questions, 1)))
-                else:
-                    st.caption("None generated.")
-            with st.container(border=True):
-                label("Talking points")
-                render_bullets(report.get("talking_points", []), "None generated.")
+        section_overview(report)
 
     with use_cases:
-        items = report.get("use_cases", [])
-        if not items:
-            st.info("No use cases were generated.")
-        for n, entry in enumerate(items, 1):
-            with st.container(border=True):
-                head, badge = st.columns([4, 1])
-                head.markdown(f"#### {n}. {entry.get('title', 'Use case')}")
-                badge.markdown(f"**Complexity:** {entry.get('complexity', '—')}")
-                p, s = st.columns(2)
-                p.markdown(f"**Problem**  \n{entry.get('business_problem', '')}")
-                s.markdown(f"**Proposed solution**  \n{entry.get('proposed_solution', '')}")
-                f, v = st.columns(2)
-                f.markdown(f"**Why it fits**  \n{entry.get('client_fit', '')}")
-                v.markdown(f"**Expected value**  \n{entry.get('expected_value', '')}")
-                match = str(entry.get("offering_match", "")).strip()
-                if match and not match.lower().startswith("no confirmed"):
-                    st.success(f"**Nagarro offering to pitch:** {match}", icon="✅")
-                else:
-                    st.caption("No confirmed Nagarro offering match for this use case.")
-                st.markdown(f"**Evidence:** {chips(entry.get('evidence_source_ids')) or 'No supporting source'}")
-                if entry.get("assumptions"):
-                    st.caption("Assumptions: " + "; ".join(entry["assumptions"]))
+        section_use_cases(report)
 
     with market:
-        competitors = report.get("competitors", [])
-        with st.container(border=True):
-            label("Competitor comparison")
-            if competitors:
-                st.dataframe([{"Competitor": i.get("name", ""), "Comparable because": i.get("reason_comparable", ""),
-                               "Sources": ", ".join(i.get("source_ids", i.get("evidence_source_ids", [])))} for i in competitors],
-                             use_container_width=True, hide_index=True)
-            else:
-                st.caption("No competitors were supported by sources.")
-        with st.container(border=True):
-            label("Recent news")
-            news = report.get("recent_news", [])
-            if not news:
-                st.caption("No recent news was found.")
-            for item in news:
-                st.markdown(f"**{item.get('title', '')}**  \n"
-                            f"<small>📅 {escape(str(item.get('date') or 'Date unverified'))}</small>", unsafe_allow_html=True)
-                st.markdown(f"{item.get('summary', '')} {chips(item.get('source_ids', item.get('evidence_source_ids', [])))}")
+        section_market(report)
 
     with sources_tab:
         render_sources(sources)
 
     with details:
         render_details(report)
+
+
+def section_overview(report):
+    with st.container(border=True):
+        label("Executive summary")
+        st.markdown(with_chips(report.get("executive_summary", "")))
+    left, right = st.columns(2)
+    with left:
+        with st.container(border=True):
+            label("Key insights")
+            render_bullets(report.get("key_insights", []), "No key insights were supported by sources.")
+        with st.container(border=True):
+            label("Current AI work")
+            render_bullets(report.get("current_ai_work", []), "No public AI work was found in the sources.")
+    with right:
+        with st.container(border=True):
+            label("Discovery questions")
+            questions = report.get("discovery_questions", [])
+            if questions:
+                st.markdown("\n".join(f"{n}. {with_chips(q)}" for n, q in enumerate(questions, 1)))
+            else:
+                st.caption("None generated.")
+        with st.container(border=True):
+            label("Talking points")
+            render_bullets(report.get("talking_points", []), "None generated.")
+
+
+def section_use_cases(report):
+    items = report.get("use_cases", [])
+    if not items:
+        st.info("No use cases were generated.")
+    for n, entry in enumerate(items, 1):
+        with st.container(border=True):
+            head, badge = st.columns([4, 1])
+            head.markdown(f"#### {n}. {entry.get('title', 'Use case')}")
+            badge.markdown(f"**Complexity:** {entry.get('complexity', '—')}")
+            p, s = st.columns(2)
+            p.markdown(f"**Problem**  \n{entry.get('business_problem', '')}")
+            s.markdown(f"**Proposed solution**  \n{entry.get('proposed_solution', '')}")
+            f, v = st.columns(2)
+            f.markdown(f"**Why it fits**  \n{entry.get('client_fit', '')}")
+            v.markdown(f"**Expected value**  \n{entry.get('expected_value', '')}")
+            match = str(entry.get("offering_match", "")).strip()
+            if match and not match.lower().startswith("no confirmed"):
+                st.success(f"**Nagarro offering to pitch:** {match}", icon="✅")
+            else:
+                st.caption("No confirmed Nagarro offering match for this use case.")
+            st.markdown(f"**Evidence:** {chips(entry.get('evidence_source_ids')) or 'No supporting source'}")
+            if entry.get("assumptions"):
+                st.caption("Assumptions: " + "; ".join(entry["assumptions"]))
+
+
+def section_market(report):
+    competitors = report.get("competitors", [])
+    with st.container(border=True):
+        label("Competitor comparison")
+        if competitors:
+            st.dataframe([{"Competitor": i.get("name", ""), "Comparable because": i.get("reason_comparable", ""),
+                           "Sources": ", ".join(i.get("source_ids", i.get("evidence_source_ids", [])))} for i in competitors],
+                         use_container_width=True, hide_index=True)
+        else:
+            st.caption("No competitors were supported by sources.")
+    with st.container(border=True):
+        label("Recent news")
+        news = report.get("recent_news", [])
+        if not news:
+            st.caption("No recent news was found.")
+        for item in news:
+            st.markdown(f"**{item.get('title', '')}**  \n"
+                        f"<small>📅 {escape(str(item.get('date') or 'Date unverified'))}</small>", unsafe_allow_html=True)
+            st.markdown(f"{item.get('summary', '')} {chips(item.get('source_ids', item.get('evidence_source_ids', [])))}")
+
+
+def render_shared_report(report):
+    """Read-only view for share links: the brief itself, without app controls or run diagnostics."""
+    st.markdown("<style>[data-testid=\"stToolbar\"], [data-testid=\"stDecoration\"] {display: none !important;}</style>", unsafe_allow_html=True)
+    render_header(report, shared=True)
+    if report.get("status") == "incomplete":
+        st.warning("This brief is incomplete and cannot be shown.")
+        return
+    st.download_button("⬇  Download one-page PDF", build_pdf(report), file_name=f"{report['company_name'].replace(' ', '_')}_brief.pdf",
+                       mime="application/pdf", type="primary")
+    section_overview(report)
+    st.markdown("### 💡 AI use cases to explore")
+    section_use_cases(report)
+    st.markdown("### 🏁 Market context")
+    section_market(report)
+    sources = report.get("sources", [])
+    st.markdown(f"### 🔗 Sources ({len(sources)})")
+    with st.container(border=True):
+        for source in sources:
+            url = str(source.get("url", ""))
+            title = escape(str(source.get("title", "Source"))).replace("[", "(").replace("]", ")")
+            st.markdown(f"`{escape(str(source.get('id', '')))}` [{title}]({escape(url, quote=True)})")
+    st.caption("Generated by the Client Research & Meeting Preparation Agent. Claims cite the numbered sources above.")
 
 
 def render_bullets(entries, empty):
@@ -354,7 +390,7 @@ def main():
     if report_id:
         report = store.get(report_id)
         if report:
-            render_report(report, report_id, store.enabled, shared=True)
+            render_shared_report(report)
         else:
             st.error("This shared report could not be loaded. Check the link or Supabase configuration.")
         return
