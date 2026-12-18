@@ -1,0 +1,11 @@
+# Local secrets
+.env
+.streamlit/secrets.toml
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+*.pyc
+Agent_env/
+pytest-cache-files-*/
+*.log
