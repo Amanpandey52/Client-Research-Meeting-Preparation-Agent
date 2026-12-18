@@ -1,1 +1,30 @@
-offerings: []
+# Nagarro offerings the agent may pitch. Keep entries to confirmed, approved facts only.
+# Add more offerings as further list items with the same fields.
+offerings:
+  - name: FluidicUX
+    provider: Nagarro (AI in Change BU)
+    tagline: "Nagarro's Agentic Experience Accelerator - intelligence that delivers experience."
+    summary: >-
+      Accelerator for building customer-facing AI agents that generate an elevated response
+      interface, complete tasks across backend systems, and govern every response before it is shown.
+    capabilities:
+      - name: Experience Crafting
+        description: UI that dynamically generates based on user need and intent, across text, voice and visual multi-modalities.
+      - name: Agentic Execution
+        description: Tasks completed end to end across multiple systems; complex multi-intent query handling in one natural conversation.
+      - name: Trusted Intelligence
+        description: A five-layered golden path from customer input to response; every answer grounded, governed and verified before it reaches the customer.
+    client_benefits:
+      - 30% faster development of customer-facing agentic AI solutions than building from scratch (Nagarro-stated).
+      - Reduced mid-journey drop-offs and improved CSAT through stronger experience and engagement capabilities.
+      - Trust-first by design; reliability built into every layer from input query to delivered response.
+    applies_to:
+      - Customer Service Agents - resolve issues, track requests and complete actions through dynamic conversational experiences.
+      - Sales and Engagement Agents - guide users through product discovery, recommendations and next-best actions.
+      - Employee Support Agents - access information, complete requests and navigate internal processes efficiently.
+      - Citizen and Community Services Agents - simplify access to public, government and NGO services.
+    good_fit_signals:
+      - Client conversations about AI, CX transformation or digital experience.
+      - Client has customer, employee, sales or citizen-facing journeys, support channels, chatbots or portals.
+      - Client needs AI that takes actions across backend systems, or needs governed and verified AI responses.
+    contact: fluidicux@nagarro.com
