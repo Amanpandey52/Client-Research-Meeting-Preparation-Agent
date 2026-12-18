@@ -88,6 +88,8 @@ def test_workflow_end_to_end_mocked():
     report=run_research({"company_name":"Acme","website":"https://example.com"}, search=FakeSearch(), fetcher=lambda _:"Acme makes industrial equipment and serves manufacturing customers with a broad portfolio of production systems and support services.", llm=SequencedLLM())
     assert len(report["use_cases"])==3 and report["status"] == "complete"
     assert report["sources"][0]["id"]=="S1"
+    # Run diagnostics are not part of the brief.
+    assert not {"ai_token_counts", "tavily_credits_used", "total_searches", "pages_extracted", "gaps"} & set(report)
 
 
 def test_token_limiter_never_reserves_over_limit():
@@ -174,6 +176,7 @@ def test_incomplete_report_has_no_placeholders_and_retry_sources():
     assert report["status"] == "incomplete" and report["use_cases"] == []
     assert report["ai_failure_stage"] == "client facts"
     assert "Discovery-led" not in str(report) and report["retry_sources"]
+    assert not {"ai_token_counts", "tavily_credits_used", "total_searches", "pages_extracted", "gaps"} & set(report)
 
 
 def test_ssl_page_extract_failure_keeps_search_snippet_for_ai():

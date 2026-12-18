@@ -32,6 +32,16 @@ def _parallel(fn, items, workers=6):
         return list(pool.map(fn, items))
 
 
+# Run diagnostics (credits, search/page counts, token use, research gaps) are
+# not part of the brief: they are neither stored nor shown.
+DIAGNOSTIC_KEYS = ("tavily_credits_used", "tavily_searches", "total_searches", "pages_extracted",
+                   "pages_attempted", "ai_token_counts", "gaps")
+
+
+def _without_diagnostics(brief):
+    return {key: value for key, value in brief.items() if key not in DIAGNOSTIC_KEYS}
+
+
 AI_SOURCES_PER_SECTION = 8
 EXCERPT_CHARS = 500
 
@@ -216,11 +226,9 @@ def run_research(request_data: dict, progress=None, search=None, fetcher=extract
             brief_data = {"company_name": data["company_name"], "website": data["website"], "meeting_date": data.get("meeting_date"), **final_payload,
                           "sources": [{k: s.get(k) for k in ("id", "title", "url", "snippet", "date", "category")} for s in sources], "gaps": list(dict.fromkeys(state.get("gaps", []))),
                           **(provider.search_metrics() if hasattr(provider, "search_metrics") else {})}
-            brief_data["ai_token_counts"] = list(getattr(model, "call_history", []))
-            brief_data["tavily_credits_used"] = getattr(provider, "tavily_credits_used", 0)
             stage = "brief validation"
             brief = validate_brief(brief_data)
-            return {"brief": brief.model_dump()}
+            return {"brief": _without_diagnostics(brief.model_dump())}
         except Exception as exc:
             logger.warning("AI analysis incomplete during %s (%s)", stage, type(exc).__name__)
             failure_detail = "AI output did not pass final validation."
@@ -246,7 +254,7 @@ def run_research(request_data: dict, progress=None, search=None, fetcher=extract
                 "ai_failure_stage": stage, "ai_failure_detail": failure_detail,
                 "retry_sources": sources, "tavily_credits_used": getattr(provider, "tavily_credits_used", 0),
                 **(provider.search_metrics() if hasattr(provider, "search_metrics") else {}), "ai_token_counts": list(getattr(model, "call_history", []))}
-            return {"brief": incomplete}
+            return {"brief": _without_diagnostics(incomplete)}
 
     graph = StateGraph(State)
     graph.add_node("plan", plan)
